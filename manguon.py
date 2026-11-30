@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import re
 import sys
 import time
@@ -10,6 +11,7 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
+from urllib.parse import parse_qs, urlparse
 
 import pymupdf as fitz
 import numpy as np
@@ -150,9 +152,10 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
         return "", "Khong co du tu de tim kiem."
 
     try:
-        from ddgs import DDGS
+        import requests
+        from bs4 import BeautifulSoup
     except ImportError as exc:
-        raise RuntimeError("Chua cai ddgs. Hay lam theo phan cai dat trong README.md.") from exc
+        raise RuntimeError("Chua cai requests/beautifulsoup4. Hay lam theo README.md.") from exc
 
     # Keep the query short while preserving likely title and author phrases.
     query_parts: list[str] = []
@@ -170,20 +173,29 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
         return "", "Khong tao duoc cau truy van."
 
     try:
-        # Use the selected Bing/DuckDuckGo backends; Google requires JavaScript
-        # and blocks non-browser requests in this runtime.
-        results = DDGS(timeout=15).text(
-            query,
-            region="vn-vn",
-            safesearch="moderate",
-            max_results=5,
-            backend="bing,duckduckgo",
+        response = requests.get(
+            "https://www.bing.com/search",
+            params={"q": query, "setlang": "vi-VN", "cc": "VN"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=15,
         )
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        results = []
+        for block in soup.select("li.b_algo")[:5]:
+            anchor = block.select_one("h2 a[href]")
+            if not anchor:
+                continue
+            snippet = block.select_one(".b_caption p") or block.select_one("p")
+            results.append({
+                "title": anchor.get_text(" ", strip=True),
+                "href": _unwrap_bing_url(anchor["href"]),
+                "body": snippet.get_text(" ", strip=True) if snippet else "",
+            })
         if not results:
-            return "", f"Bing/DuckDuckGo khong tra ve ket qua cho: {query}"
+            return "", f"Bing khong tra ve ket qua cho: {query}"
 
-        # Compare the five result titles/snippets against extracted phrases and use
-        # the search engine's ranking as a small additional signal.
+        # Compare the five Bing result titles/snippets against extracted phrases.
         query_terms = _normalized_terms(" ".join(keywords[:5]))
         if query_terms:
             def relevance(item: dict, rank: int) -> float:
@@ -196,16 +208,35 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
                 rank_bonus = 1 / rank
                 return 0.60 * title_score + 0.25 * description_score + 0.10 * url_score + 0.05 * rank_bonus
 
-            best = max(enumerate(results, start=1), key=lambda pair: relevance(pair[1], pair[0]))[1]
+            ranked = [
+                (relevance(item, rank), item)
+                for rank, item in enumerate(results, start=1)
+            ]
+            best_score, best = max(ranked, key=lambda pair: pair[0])
+            if best_score < 0.15:
+                return "", f"Bing co ket qua nhung khong khop tu khoa: {query}"
         else:
             best = results[0]
         link = best.get("href", "")
         if not link:
-            return "", f"Bing/DuckDuckGo khong tra ve link cho: {query}"
+            return "", f"Bing khong tra ve link cho: {query}"
         return link, query
     except Exception as exc:  # network blocks/rate limits should not stop the other pages
         details = re.sub(r"\s+", " ", str(exc)).strip()[:180]
         return "", f"Loi tim kiem ({type(exc).__name__}): {details} | Query: {query}"
+
+
+def _unwrap_bing_url(url: str) -> str:
+    """Decode Bing's tracked redirect URL when it contains an encoded target."""
+    parsed = urlparse(url)
+    encoded = parse_qs(parsed.query).get("u", [""])[0]
+    if encoded.startswith("a1"):
+        try:
+            padding = "=" * (-len(encoded[2:]) % 4)
+            return base64.urlsafe_b64decode(encoded[2:] + padding).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            pass
+    return url
 
 
 def _normalized_terms(value: str) -> set[str]:

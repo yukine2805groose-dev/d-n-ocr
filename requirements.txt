@@ -7,4 +7,5 @@ paddlepaddle==2.6.2
 paddleocr==2.9.1
 keybert==0.9.0
 sentence-transformers>=3,<4
-ddgs==9.16.1
+requests>=2.31,<3
+beautifulsoup4>=4.12,<5

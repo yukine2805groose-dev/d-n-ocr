@@ -5,7 +5,7 @@ File `anh.pdf` có 5 trang, mỗi trang chứa 6 bìa theo lưới 3 cột × 2 
 1. Render từng trang PDF thành ảnh rõ hơn rồi cắt theo lưới 3 × 2.
 2. Dùng PaddleOCR nhận dạng chữ tiếng Việt và tiếng Anh; phân loại góc và thử xoay trang khi OCR nhận được quá ít chữ.
 3. Dùng KeyBERT với mô hình đa ngôn ngữ để rút các cụm từ khóa.
-4. Tìm tối đa 5 kết quả qua Bing/DuckDuckGo bằng thư viện `ddgs`, rồi chọn link có tiêu đề và mô tả khớp từ khóa nhất; thứ hạng của nguồn tìm kiếm cũng được tính đến.
+4. Tìm tối đa 5 kết quả Bing, rồi chọn link có tiêu đề và mô tả khớp từ khóa nhất.
 5. Lưu một link cho mỗi bìa vào `ket_qua.txt`, kèm số trang và vị trí ô để đối chiếu.
 
 ## Yêu cầu
@@ -72,6 +72,6 @@ python manguon.py "anh.pdf" --output "ket_qua.txt"
 
 ## Cách đọc kết quả và giới hạn
 
-Mỗi dòng trong `ket_qua.txt` gắn một link với số bìa, trang PDF và vị trí ô tương ứng. Ứng dụng so khớp từ khóa với tiêu đề và mô tả của tối đa 5 kết quả Bing/DuckDuckGo. Các công cụ tìm kiếm có thể giới hạn truy vấn; OCR cũng có thể nhầm chữ nếu bìa quá mờ, nhỏ hoặc chụp nghiêng nhiều. Mô hình PaddleOCR được dùng theo yêu cầu đồ án, nhưng chất lượng nhận dấu tiếng Việt có thể thay đổi theo ảnh và mô hình; hãy mở link để xác nhận đúng tên sách. Xoay bìa 90/270 độ được thử lại khi lượt OCR đầu tiên nhận ra quá ít chữ.
+Mỗi dòng trong `ket_qua.txt` gắn một link với số bìa, trang PDF và vị trí ô tương ứng. Ứng dụng so khớp từ khóa với tiêu đề và mô tả của tối đa 5 kết quả Bing. Bing có thể giới hạn truy vấn; OCR cũng có thể nhầm chữ nếu bìa quá mờ, nhỏ hoặc chụp nghiêng nhiều. Mô hình PaddleOCR được dùng theo yêu cầu đồ án, nhưng chất lượng nhận dấu tiếng Việt có thể thay đổi theo ảnh và mô hình; hãy mở link để xác nhận đúng tên sách. Xoay bìa 90/270 độ được thử lại khi lượt OCR đầu tiên nhận ra quá ít chữ.
 
 File `ket_qua.txt` được tạo tự động khi xử lý xong. Các gói thư viện và mô hình được cài đặt hoặc tải riêng, không nằm trong các file của dự án. PDF `anh.pdf` là dữ liệu đầu vào cục bộ và không được đưa vào Git; khi clone dự án, hãy tải PDF lên giao diện hoặc cung cấp đường dẫn PDF khi chạy terminal.

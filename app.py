@@ -16,7 +16,7 @@ st.set_page_config(
 st.title("📚 Tìm sách từ ảnh bìa")
 st.write(
     "Tải PDF chứa các bìa sách lên. Ứng dụng nhận dạng chữ, trích từ khóa và "
-    "tìm một link phù hợp nhất cho từng bìa bằng Bing/DuckDuckGo."
+    "tìm một link phù hợp nhất cho từng bìa bằng Bing."
 )
 
 with st.sidebar:
