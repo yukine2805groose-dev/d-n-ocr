@@ -56,6 +56,8 @@ streamlit run app.py
 
 Trình duyệt sẽ mở giao diện. Chọn một ảnh bìa để tìm một cuốn, hoặc chọn PDF để xử lý các bìa trong lưới. Nhấn **Bắt đầu tìm sách**, rồi tải `ket_qua.txt`.
 
+Sau khi cài đặt lần đầu, có thể mở app mà không gõ lệnh bằng cách nhấp đúp `ChayUngDung.bat`. Cửa sổ server sẽ mở trong lúc dùng; đóng cửa sổ đó để dừng app.
+
 ## Chạy bằng terminal
 
 `manguon.py` mặc định đọc `anh.pdf` và ghi `ket_qua.txt`:
