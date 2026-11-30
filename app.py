@@ -63,7 +63,7 @@ if uploaded_pdf is not None:
                     for item in results
                 ],
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
                 column_config={
                     "Link sách": st.column_config.LinkColumn("Link sách", display_text="Mở kết quả")
                 },
