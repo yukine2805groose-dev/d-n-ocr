@@ -1,4 +1,4 @@
-"""Xu ly PDF bia sach: OCR, trich tu khoa KeyBERT, tim mot link Google moi trang."""
+"""Xu ly PDF bia sach: tach bia, OCR, trich tu khoa va tim link web."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
-import fitz  # PyMuPDF
+import pymupdf as fitz
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
@@ -20,8 +20,11 @@ ProgressCallback = Callable[[int, int, str], None]
 
 
 @dataclass
-class PageResult:
+class CoverResult:
+    cover_number: int
     page_number: int
+    row: int
+    column: int
     ocr_text: str
     keywords: list[str]
     link: str
@@ -37,12 +40,35 @@ def _prepare_page(page: fitz.Page) -> np.ndarray:
     return np.asarray(image)
 
 
+def _split_page_covers(image: np.ndarray) -> list[tuple[int, int, np.ndarray]]:
+    """Split this project's 3-column by 2-row cover sheet into six crops."""
+    height, width = image.shape[:2]
+    rows, columns = 2, 3
+    covers: list[tuple[int, int, np.ndarray]] = []
+
+    for row in range(rows):
+        y0, y1 = round(row * height / rows), round((row + 1) * height / rows)
+        cell_height = y1 - y0
+        pad_y = max(2, round(cell_height * 0.012))
+        for column in range(columns):
+            x0, x1 = round(column * width / columns), round((column + 1) * width / columns)
+            cell_width = x1 - x0
+            pad_x = max(2, round(cell_width * 0.012))
+            crop = image[y0 + pad_y:y1 - pad_y, x0 + pad_x:x1 - pad_x]
+            covers.append((row + 1, column + 1, np.ascontiguousarray(crop)))
+
+    return covers
+
+
 def _make_ocr():
     try:
+        # On Windows, Paddle and PyTorch ship native DLLs with overlapping
+        # dependencies. Load PyTorch first because KeyBERT uses it later.
+        import torch  # noqa: F401
         from paddleocr import PaddleOCR
     except ImportError as exc:
         raise RuntimeError(
-            "Chua cai PaddleOCR/PaddlePaddle. Hay lam theo phan cai dat trong README.md."
+            "Chua cai PyTorch/PaddleOCR/PaddlePaddle. Hay lam theo phan cai dat trong README.md."
         ) from exc
 
     # paddleocr 2.x API. Vietnamese model recognizes Latin text, including English.
@@ -124,13 +150,11 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
         return "", "Khong co du tu de tim kiem."
 
     try:
-        from googlesearch import search
+        from ddgs import DDGS
     except ImportError as exc:
-        raise RuntimeError(
-            "Chua cai googlesearch-python. Hay lam theo phan cai dat trong README.md."
-        ) from exc
+        raise RuntimeError("Chua cai ddgs. Hay lam theo phan cai dat trong README.md.") from exc
 
-    # Keep the query short enough for Google, but preserve likely title and author phrases.
+    # Keep the query short while preserving likely title and author phrases.
     query_parts: list[str] = []
     for keyword in keywords:
         normalized = re.sub(r"[^\w\s'-]", " ", keyword, flags=re.UNICODE).strip()
@@ -146,42 +170,42 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
         return "", "Khong tao duoc cau truy van."
 
     try:
-        # Google returns ranked URLs; the first one is used as the best candidate.
-        results = list(search(
+        # Use the selected Bing/DuckDuckGo backends; Google requires JavaScript
+        # and blocks non-browser requests in this runtime.
+        results = DDGS(timeout=15).text(
             query,
-            num_results=5,
-            lang="vi",
-            region="vn",
-            sleep_interval=2,
-            timeout=15,
-            advanced=True,
-        ))
+            region="vn-vn",
+            safesearch="moderate",
+            max_results=5,
+            backend="bing,duckduckgo",
+        )
         if not results:
-            return "", f"Google khong tra ve ket qua cho: {query}"
+            return "", f"Bing/DuckDuckGo khong tra ve ket qua cho: {query}"
 
-        # Google gives up to five candidates. Compare their visible titles and snippets
-        # with the extracted phrases, while retaining Google's rank as a small signal.
+        # Compare the five result titles/snippets against extracted phrases and use
+        # the search engine's ranking as a small additional signal.
         query_terms = _normalized_terms(" ".join(keywords[:5]))
         if query_terms:
-            def relevance(item) -> float:
-                title_terms = _normalized_terms(getattr(item, "title", ""))
-                description_terms = _normalized_terms(getattr(item, "description", ""))
-                url_terms = _normalized_terms(getattr(item, "url", ""))
+            def relevance(item: dict, rank: int) -> float:
+                title_terms = _normalized_terms(item.get("title", ""))
+                description_terms = _normalized_terms(item.get("body", ""))
+                url_terms = _normalized_terms(item.get("href", ""))
                 title_score = len(query_terms & title_terms) / len(query_terms)
                 description_score = len(query_terms & description_terms) / len(query_terms)
                 url_score = len(query_terms & url_terms) / len(query_terms)
-                rank_bonus = 1 / (results.index(item) + 1)
+                rank_bonus = 1 / rank
                 return 0.60 * title_score + 0.25 * description_score + 0.10 * url_score + 0.05 * rank_bonus
 
-            best = max(results, key=relevance)
+            best = max(enumerate(results, start=1), key=lambda pair: relevance(pair[1], pair[0]))[1]
         else:
             best = results[0]
-        link = getattr(best, "url", "")
+        link = best.get("href", "")
         if not link:
-            return "", f"Google khong tra ve ket qua cho: {query}"
+            return "", f"Bing/DuckDuckGo khong tra ve link cho: {query}"
         return link, query
     except Exception as exc:  # network blocks/rate limits should not stop the other pages
-        return "", f"Tim kiem loi ({type(exc).__name__}): {query}"
+        details = re.sub(r"\s+", " ", str(exc)).strip()[:180]
+        return "", f"Loi tim kiem ({type(exc).__name__}): {details} | Query: {query}"
 
 
 def _normalized_terms(value: str) -> set[str]:
@@ -203,8 +227,8 @@ def process_pdf(
     pdf_bytes: bytes,
     output_path: str | Path = "ket_qua.txt",
     progress_callback: ProgressCallback | None = None,
-) -> list[PageResult]:
-    """Process each PDF page independently and save one best Google link per page."""
+) -> list[CoverResult]:
+    """Process the six covers in each PDF page and save one link per cover."""
     if not pdf_bytes:
         raise ValueError("File PDF dang rong.")
 
@@ -219,26 +243,33 @@ def process_pdf(
     ocr = _make_ocr()
     keyword_model = None
     results: list[PageResult] = []
-    total = document.page_count
+    total = document.page_count * 6
 
     try:
-        for index, page in enumerate(document, start=1):
-            if progress_callback:
-                progress_callback(index, total, f"Trang {index}/{total}: dang nhan dang chu")
-            text = _ocr_page(ocr, _prepare_page(page))
+        for page_number, page in enumerate(document, start=1):
+            page_image = _prepare_page(page)
+            for row, column, cover_image in _split_page_covers(page_image):
+                cover_number = len(results) + 1
+                if progress_callback:
+                    progress_callback(
+                        cover_number,
+                        total,
+                        f"Bia {cover_number}/{total} (trang {page_number}, hang {row}, cot {column}): OCR va tim kiem",
+                    )
+                text = _ocr_page(ocr, cover_image)
 
-            if text.strip():
-                keywords, keyword_model = _extract_keywords(text, keyword_model)
-                link, search_info = _search_best_link(keywords, text)
-                note = "" if link else search_info
-            else:
-                keywords, link = [], ""
-                note = "OCR khong nhan ra chu tren trang nay."
+                if text.strip():
+                    keywords, keyword_model = _extract_keywords(text, keyword_model)
+                    link, search_info = _search_best_link(keywords, text)
+                    note = "" if link else search_info
+                else:
+                    keywords, link = [], ""
+                    note = "OCR khong nhan ra chu tren bia nay."
 
-            results.append(PageResult(index, text, keywords, link, note))
-            # Respect Google's rate limits between individual cover searches.
-            if index < total:
-                time.sleep(1)
+                results.append(CoverResult(cover_number, page_number, row, column, text, keywords, link, note))
+                # Space out searches to reduce rate limiting by the provider.
+                if cover_number < total:
+                    time.sleep(1)
 
     finally:
         document.close()
@@ -249,10 +280,13 @@ def process_pdf(
     return results
 
 
-def format_results(results: list[PageResult]) -> str:
+def format_results(results: list[CoverResult]) -> str:
     lines = ["KET QUA TIM KIEM SACH", "=" * 32, ""]
     for result in results:
-        lines.append(f"Trang {result.page_number}: {result.link or 'Khong tim thay link'}")
+        lines.append(
+            f"Bia {result.cover_number:02d} (trang {result.page_number}, "
+            f"hang {result.row}, cot {result.column}): {result.link or 'Khong tim thay link'}"
+        )
         if result.note:
             lines.append(f"Ghi chu: {result.note}")
         lines.append("")

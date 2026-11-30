@@ -16,7 +16,7 @@ st.set_page_config(
 st.title("📚 Tìm sách từ ảnh bìa")
 st.write(
     "Tải PDF chứa các bìa sách lên. Ứng dụng nhận dạng chữ, trích từ khóa và "
-    "tìm một link Google phù hợp nhất cho từng trang."
+    "tìm một link phù hợp nhất cho từng bìa bằng Bing/DuckDuckGo."
 )
 
 with st.sidebar:
@@ -26,7 +26,7 @@ with st.sidebar:
         "2. Nhấn **Bắt đầu tìm sách**.\n"
         "3. Tải `ket_qua.txt` sau khi chạy xong."
     )
-    st.caption("Mỗi trang PDF được xem là một bìa sách riêng.")
+    st.caption("PDF đầu vào được chia theo lưới 3 cột × 2 hàng; mỗi ô là một bìa sách.")
 
 uploaded_pdf = st.file_uploader("Chọn PDF bìa sách", type=["pdf"])
 
@@ -42,7 +42,7 @@ if uploaded_pdf is not None:
             status.write(message)
 
         try:
-            with st.spinner("Đang xử lý các trang. Lần chạy đầu có thể cần tải mô hình OCR."):
+            with st.spinner("Đang xử lý từng bìa. Lần chạy đầu có thể cần tải mô hình OCR."):
                 results = process_pdf(
                     uploaded_pdf.getvalue(),
                     Path("ket_qua.txt"),
@@ -54,7 +54,9 @@ if uploaded_pdf is not None:
             st.dataframe(
                 [
                     {
-                        "Trang": item.page_number,
+                        "Bìa": item.cover_number,
+                        "Trang PDF": item.page_number,
+                        "Vị trí": f"Hàng {item.row}, cột {item.column}",
                         "Link sách": item.link,
                         "Ghi chú": item.note,
                     }
