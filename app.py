@@ -59,47 +59,35 @@ if uploaded_file is not None:
                     f"Đã xử lý xong {len(results)} bìa nhưng chưa có link nào đủ khớp để chọn. "
                     "Xem OCR, từ khóa và các link Bing bên dưới để kiểm tra nguyên nhân."
                 )
-            st.dataframe(
-                [
-                    {
-                        "Bìa": item.cover_number,
-                        "Trang PDF": item.page_number if item.page_number is not None else "—",
-                        "Vị trí": (
-                            f"Hàng {item.row}, cột {item.column}"
-                            if item.row is not None else "Ảnh riêng"
-                        ),
-                        "Link sách": item.link,
-                        "Ghi chú": item.note,
-                    }
-                    for item in results
-                ],
-                hide_index=True,
-                width="stretch",
-                column_config={
-                    "Link sách": st.column_config.LinkColumn("Link sách", display_text="Mở kết quả")
-                },
-            )
-
-            with st.expander("Xem văn bản OCR, từ khóa và tất cả link tìm được"):
-                for item in results:
-                    st.markdown(f"**Bìa {item.cover_number}**")
-                    st.markdown("**Văn bản trích được (OCR)**")
-                    st.text(item.ocr_text.strip() or "Không nhận dạng được chữ trên ảnh.")
-                    st.markdown("**Từ khóa**")
-                    st.write(", ".join(item.keywords) if item.keywords else "Không trích được từ khóa.")
-                    st.markdown("**Các link Bing tìm được**")
-                    if item.search_results:
-                        for index, candidate in enumerate(item.search_results, start=1):
-                            title = candidate.get("title") or candidate.get("href") or "Kết quả không có tiêu đề"
-                            href = candidate.get("href", "")
-                            st.markdown(f"{index}. [{title}]({href})" if href else f"{index}. {title}")
-                            if candidate.get("body"):
-                                st.caption(candidate["body"])
-                    else:
-                        st.caption(item.note or "Bing không trả về link nào.")
-                    if item.note:
-                        st.caption(f"Ghi chú: {item.note}")
-                    st.divider()
+            st.subheader("Chi tiết kết quả tìm kiếm")
+            for item in results:
+                location = (
+                    f"Trang {item.page_number}, hàng {item.row}, cột {item.column}"
+                    if item.page_number is not None else "Ảnh riêng"
+                )
+                st.markdown(f"### Bìa {item.cover_number} · {location}")
+                st.markdown("**Văn bản trích được (OCR)**")
+                st.text(item.ocr_text.strip() or "Không nhận dạng được chữ trên ảnh.")
+                st.markdown("**Từ khóa KeyBERT**")
+                st.write(", ".join(item.keywords) if item.keywords else "Không trích được từ khóa.")
+                st.markdown("**Link được chọn là phù hợp nhất**")
+                if item.link:
+                    st.markdown(f"[Mở link phù hợp nhất]({item.link})")
+                else:
+                    st.write("Chưa có link nào đủ khớp để chọn.")
+                st.markdown("**Tất cả link Bing tìm được**")
+                if item.search_results:
+                    for index, candidate in enumerate(item.search_results, start=1):
+                        title = candidate.get("title") or candidate.get("href") or "Kết quả không có tiêu đề"
+                        href = candidate.get("href", "")
+                        st.markdown(f"{index}. [{title}]({href})" if href else f"{index}. {title}")
+                        if candidate.get("body"):
+                            st.caption(candidate["body"])
+                else:
+                    st.write("Bing không trả về link nào.")
+                if item.note:
+                    st.caption(f"Ghi chú: {item.note}")
+                st.divider()
 
             result_text = format_results(results)
             st.download_button(
