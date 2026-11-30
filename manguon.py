@@ -208,13 +208,21 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
                 rank_bonus = 1 / rank
                 return 0.60 * title_score + 0.25 * description_score + 0.10 * url_score + 0.05 * rank_bonus
 
-            ranked = [
-                (relevance(item, rank), item)
-                for rank, item in enumerate(results, start=1)
-            ]
-            best_score, best = max(ranked, key=lambda pair: pair[0])
-            if best_score < 0.15:
+            ranked = []
+            for rank, item in enumerate(results, start=1):
+                title_terms = _normalized_terms(item.get("title", ""))
+                description_terms = _normalized_terms(item.get("body", ""))
+                title_matches = len(query_terms & title_terms)
+                all_matches = len(query_terms & (title_terms | description_terms))
+                # A single generic word (for example "light" or "home") is not
+                # enough evidence that a result identifies the photographed book.
+                if title_matches < 2 and all_matches < 3:
+                    continue
+                ranked.append((relevance(item, rank), item))
+
+            if not ranked:
                 return "", f"Bing co ket qua nhung khong khop tu khoa: {query}"
+            _best_score, best = max(ranked, key=lambda pair: pair[0])
         else:
             best = results[0]
         link = best.get("href", "")
