@@ -1,6 +1,6 @@
-# Tìm sách từ bìa trong PDF
+# Tìm sách từ ảnh bìa
 
-File `anh.pdf` có 5 trang, mỗi trang chứa 6 bìa theo lưới 3 cột × 2 hàng. Ứng dụng tách mỗi ô và xử lý thành một lượt tìm kiếm riêng (30 bìa):
+Ứng dụng nhận ảnh bìa riêng (JPG/JPEG, PNG, WEBP) hoặc PDF. File `anh.pdf` có 5 trang, mỗi trang chứa 6 bìa theo lưới 3 cột × 2 hàng; ứng dụng tách mỗi ô và xử lý thành một lượt tìm kiếm riêng (30 bìa):
 
 1. Render từng trang PDF thành ảnh rõ hơn rồi cắt theo lưới 3 × 2.
 2. Dùng PaddleOCR nhận dạng chữ tiếng Việt và tiếng Anh; phân loại góc và thử xoay trang khi OCR nhận được quá ít chữ.
@@ -13,7 +13,7 @@ File `anh.pdf` có 5 trang, mỗi trang chứa 6 bìa theo lưới 3 cột × 2 
 - Windows 64-bit và Python 3.10 64-bit.
 - Kết nối Internet ổn định khi cài thư viện và khi chạy tìm kiếm. Lần đầu chạy, PaddleOCR và KeyBERT sẽ tải mô hình học sâu về máy; cần đủ dung lượng trống và có thể phải chờ lâu.
 - Đồ án chạy trên CPU; xử lý 30 bìa có thể mất vài phút. Công cụ tìm kiếm có thể giới hạn tần suất truy vấn.
-- Pipeline hiện giả định mỗi trang có đúng 6 ô theo lưới 3 × 2. PDF có bố cục khác cần điều chỉnh cách chia ô.
+- Với PDF, pipeline hiện giả định mỗi trang có đúng 6 ô theo lưới 3 × 2. PDF có bố cục khác cần điều chỉnh cách chia ô.
 
 ## Cài đặt trên Windows PowerShell
 
@@ -54,7 +54,7 @@ Tại thư mục dự án:
 streamlit run app.py
 ```
 
-Trình duyệt sẽ mở giao diện. Chọn `anh.pdf` (hoặc một PDF khác), nhấn **Bắt đầu tìm sách**, rồi tải `ket_qua.txt`.
+Trình duyệt sẽ mở giao diện. Chọn một ảnh bìa để tìm một cuốn, hoặc chọn PDF để xử lý các bìa trong lưới. Nhấn **Bắt đầu tìm sách**, rồi tải `ket_qua.txt`.
 
 ## Chạy bằng terminal
 

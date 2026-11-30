@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
 import re
 import sys
 import time
@@ -15,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pymupdf as fitz
 import numpy as np
-from PIL import Image, ImageEnhance, ImageFilter
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 
 ProgressCallback = Callable[[int, int, str], None]
@@ -24,9 +25,9 @@ ProgressCallback = Callable[[int, int, str], None]
 @dataclass
 class CoverResult:
     cover_number: int
-    page_number: int
-    row: int
-    column: int
+    page_number: int | None
+    row: int | None
+    column: int | None
     ocr_text: str
     keywords: list[str]
     link: str
@@ -39,6 +40,15 @@ def _prepare_page(page: fitz.Page) -> np.ndarray:
     image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     image = ImageEnhance.Contrast(image).enhance(1.25)
     image = image.filter(ImageFilter.SHARPEN)
+    return np.asarray(image)
+
+
+def _prepare_uploaded_image(image_bytes: bytes) -> np.ndarray:
+    try:
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+    except Exception as exc:
+        raise ValueError("Khong doc duoc anh. Hay thu file JPG, PNG hoac WEBP khac.") from exc
+    image = ImageEnhance.Contrast(image).enhance(1.25).filter(ImageFilter.SHARPEN)
     return np.asarray(image)
 
 
@@ -281,7 +291,7 @@ def process_pdf(
 
     ocr = _make_ocr()
     keyword_model = None
-    results: list[PageResult] = []
+    results: list[CoverResult] = []
     total = document.page_count * 6
 
     try:
@@ -319,13 +329,46 @@ def process_pdf(
     return results
 
 
+def process_image(
+    image_bytes: bytes,
+    output_path: str | Path = "ket_qua.txt",
+    progress_callback: ProgressCallback | None = None,
+) -> list[CoverResult]:
+    """Process one uploaded cover image and save its best Bing link."""
+    if not image_bytes:
+        raise ValueError("File anh dang rong.")
+
+    image = _prepare_uploaded_image(image_bytes)
+    if progress_callback:
+        progress_callback(1, 1, "Anh 1/1: OCR va tim kiem")
+
+    ocr = _make_ocr()
+    text = _ocr_page(ocr, image)
+    if text.strip():
+        keywords, _keyword_model = _extract_keywords(text)
+        link, search_info = _search_best_link(keywords, text)
+        note = "" if link else search_info
+    else:
+        keywords, link = [], ""
+        note = "OCR khong nhan ra chu tren anh nay."
+
+    results = [CoverResult(1, None, None, None, text, keywords, link, note)]
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(format_results(results), encoding="utf-8")
+    return results
+
+
 def format_results(results: list[CoverResult]) -> str:
     lines = ["KET QUA TIM KIEM SACH", "=" * 32, ""]
     for result in results:
-        lines.append(
-            f"Bia {result.cover_number:02d} (trang {result.page_number}, "
-            f"hang {result.row}, cot {result.column}): {result.link or 'Khong tim thay link'}"
-        )
+        if result.page_number is None:
+            location = "anh tai rieng"
+        else:
+            location = (
+                f"trang {result.page_number}, hang {result.row}, cot {result.column}"
+            )
+        lines.append(f"Bia {result.cover_number:02d} ({location}): {result.link or 'Khong tim thay link'}")
         if result.note:
             lines.append(f"Ghi chu: {result.note}")
         lines.append("")
