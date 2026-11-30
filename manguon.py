@@ -31,6 +31,7 @@ class CoverResult:
     ocr_text: str
     keywords: list[str]
     link: str
+    search_results: list[dict[str, str]]
     note: str = ""
 
 
@@ -157,9 +158,11 @@ def _extract_keywords(text: str, model=None) -> tuple[list[str], object]:
     return keywords, model
 
 
-def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
+def _search_best_link(
+    keywords: list[str], text: str
+) -> tuple[str, str, list[dict[str, str]]]:
     if not keywords:
-        return "", "Khong co du tu de tim kiem."
+        return "", "Khong co du tu de tim kiem.", []
 
     try:
         import requests
@@ -169,18 +172,23 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
 
     # Keep the query short while preserving likely title and author phrases.
     query_parts: list[str] = []
+    seen_query_terms: set[str] = set()
     for keyword in keywords:
         normalized = re.sub(r"[^\w\s'-]", " ", keyword, flags=re.UNICODE).strip()
-        if normalized and normalized.casefold() not in {p.casefold() for p in query_parts}:
-            query_parts.append(normalized)
-        if len(query_parts) == 5:
+        for token in normalized.split():
+            if token.casefold() not in seen_query_terms:
+                query_parts.append(token)
+                seen_query_terms.add(token.casefold())
+            if len(query_parts) >= 6:
+                break
+        if len(query_parts) >= 6:
             break
 
     query = " ".join(query_parts)
     if len(query) < 4:
         query = re.sub(r"\s+", " ", text).strip()[:180]
     if not query:
-        return "", "Khong tao duoc cau truy van."
+        return "", "Khong tao duoc cau truy van.", []
 
     try:
         response = requests.get(
@@ -203,7 +211,7 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
                 "body": snippet.get_text(" ", strip=True) if snippet else "",
             })
         if not results:
-            return "", f"Bing khong tra ve ket qua cho: {query}"
+            return "", f"Bing khong tra ve ket qua cho: {query}", []
 
         # Compare the five Bing result titles/snippets against extracted phrases.
         query_terms = _normalized_terms(" ".join(keywords[:5]))
@@ -231,17 +239,17 @@ def _search_best_link(keywords: list[str], text: str) -> tuple[str, str]:
                 ranked.append((relevance(item, rank), item))
 
             if not ranked:
-                return "", f"Bing co ket qua nhung khong khop tu khoa: {query}"
+                return "", f"Bing co ket qua nhung khong khop tu khoa: {query}", results
             _best_score, best = max(ranked, key=lambda pair: pair[0])
         else:
             best = results[0]
         link = best.get("href", "")
         if not link:
-            return "", f"Bing khong tra ve link cho: {query}"
-        return link, query
+            return "", f"Bing khong tra ve link cho: {query}", results
+        return link, query, results
     except Exception as exc:  # network blocks/rate limits should not stop the other pages
         details = re.sub(r"\s+", " ", str(exc)).strip()[:180]
-        return "", f"Loi tim kiem ({type(exc).__name__}): {details} | Query: {query}"
+        return "", f"Loi tim kiem ({type(exc).__name__}): {details} | Query: {query}", []
 
 
 def _unwrap_bing_url(url: str) -> str:
@@ -277,7 +285,7 @@ def process_pdf(
     output_path: str | Path = "ket_qua.txt",
     progress_callback: ProgressCallback | None = None,
 ) -> list[CoverResult]:
-    """Process the six covers in each PDF page and save one link per cover."""
+    """Process six covers per page and save OCR, keywords, and Bing results."""
     if not pdf_bytes:
         raise ValueError("File PDF dang rong.")
 
@@ -309,13 +317,13 @@ def process_pdf(
 
                 if text.strip():
                     keywords, keyword_model = _extract_keywords(text, keyword_model)
-                    link, search_info = _search_best_link(keywords, text)
+                    link, search_info, search_results = _search_best_link(keywords, text)
                     note = "" if link else search_info
                 else:
-                    keywords, link = [], ""
+                    keywords, link, search_results = [], "", []
                     note = "OCR khong nhan ra chu tren bia nay."
 
-                results.append(CoverResult(cover_number, page_number, row, column, text, keywords, link, note))
+                results.append(CoverResult(cover_number, page_number, row, column, text, keywords, link, search_results, note))
                 # Space out searches to reduce rate limiting by the provider.
                 if cover_number < total:
                     time.sleep(1)
@@ -334,7 +342,7 @@ def process_image(
     output_path: str | Path = "ket_qua.txt",
     progress_callback: ProgressCallback | None = None,
 ) -> list[CoverResult]:
-    """Process one uploaded cover image and save its best Bing link."""
+    """Process one uploaded cover and save OCR, keywords, and Bing results."""
     if not image_bytes:
         raise ValueError("File anh dang rong.")
 
@@ -346,13 +354,13 @@ def process_image(
     text = _ocr_page(ocr, image)
     if text.strip():
         keywords, _keyword_model = _extract_keywords(text)
-        link, search_info = _search_best_link(keywords, text)
+        link, search_info, search_results = _search_best_link(keywords, text)
         note = "" if link else search_info
     else:
-        keywords, link = [], ""
+        keywords, link, search_results = [], "", []
         note = "OCR khong nhan ra chu tren anh nay."
 
-    results = [CoverResult(1, None, None, None, text, keywords, link, note)]
+    results = [CoverResult(1, None, None, None, text, keywords, link, search_results, note)]
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(format_results(results), encoding="utf-8")
@@ -360,7 +368,7 @@ def process_image(
 
 
 def format_results(results: list[CoverResult]) -> str:
-    lines = ["KET QUA TIM KIEM SACH", "=" * 32, ""]
+    lines = ["KẾT QUẢ TÌM KIẾM SÁCH", "=" * 32, ""]
     for result in results:
         if result.page_number is None:
             location = "anh tai rieng"
@@ -368,9 +376,24 @@ def format_results(results: list[CoverResult]) -> str:
             location = (
                 f"trang {result.page_number}, hang {result.row}, cot {result.column}"
             )
-        lines.append(f"Bia {result.cover_number:02d} ({location}): {result.link or 'Khong tim thay link'}")
+        lines.append(f"Bìa {result.cover_number:02d} ({location})")
+        lines.append("Văn bản OCR:")
+        lines.append(result.ocr_text.strip() or "(Không nhận dạng được chữ)")
+        lines.append("Từ khóa KeyBERT: " + (", ".join(result.keywords) if result.keywords else "(không có)"))
+        lines.append("Link phù hợp nhất: " + (result.link or "(chưa chọn được link phù hợp)"))
+        lines.append("Các link Bing tìm được:")
+        if result.search_results:
+            for index, candidate in enumerate(result.search_results, start=1):
+                title = candidate.get("title", "") or "(không có tiêu đề)"
+                href = candidate.get("href", "")
+                body = candidate.get("body", "")
+                lines.append(f"{index}. {title}\n   {href}")
+                if body:
+                    lines.append(f"   {body}")
+        else:
+            lines.append("(Không nhận được link kết quả từ Bing)")
         if result.note:
-            lines.append(f"Ghi chu: {result.note}")
+            lines.append(f"Ghi chú: {result.note}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 

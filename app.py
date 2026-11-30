@@ -16,7 +16,7 @@ st.set_page_config(
 st.title("📚 Tìm sách từ ảnh bìa")
 st.write(
     "Tải một ảnh bìa hoặc PDF lên. Ứng dụng nhận dạng chữ, trích từ khóa và "
-    "tìm một link phù hợp nhất cho từng bìa bằng Bing."
+    "hiển thị văn bản OCR, từ khóa và các link Bing tìm được cho từng bìa."
 )
 
 with st.sidebar:
@@ -52,7 +52,13 @@ if uploaded_file is not None:
                 results = process(uploaded_file.getvalue(), Path("ket_qua.txt"), update_progress)
 
             links_found = sum(bool(item.link) for item in results)
-            st.success(f"Hoàn tất: tìm được {links_found}/{len(results)} link.")
+            if links_found:
+                st.success(f"Đã xử lý xong: chọn được link phù hợp cho {links_found}/{len(results)} bìa.")
+            else:
+                st.warning(
+                    f"Đã xử lý xong {len(results)} bìa nhưng chưa có link nào đủ khớp để chọn. "
+                    "Xem OCR, từ khóa và các link Bing bên dưới để kiểm tra nguyên nhân."
+                )
             st.dataframe(
                 [
                     {
@@ -74,6 +80,27 @@ if uploaded_file is not None:
                 },
             )
 
+            with st.expander("Xem văn bản OCR, từ khóa và tất cả link tìm được"):
+                for item in results:
+                    st.markdown(f"**Bìa {item.cover_number}**")
+                    st.markdown("**Văn bản trích được (OCR)**")
+                    st.text(item.ocr_text.strip() or "Không nhận dạng được chữ trên ảnh.")
+                    st.markdown("**Từ khóa**")
+                    st.write(", ".join(item.keywords) if item.keywords else "Không trích được từ khóa.")
+                    st.markdown("**Các link Bing tìm được**")
+                    if item.search_results:
+                        for index, candidate in enumerate(item.search_results, start=1):
+                            title = candidate.get("title") or candidate.get("href") or "Kết quả không có tiêu đề"
+                            href = candidate.get("href", "")
+                            st.markdown(f"{index}. [{title}]({href})" if href else f"{index}. {title}")
+                            if candidate.get("body"):
+                                st.caption(candidate["body"])
+                    else:
+                        st.caption(item.note or "Bing không trả về link nào.")
+                    if item.note:
+                        st.caption(f"Ghi chú: {item.note}")
+                    st.divider()
+
             result_text = format_results(results)
             st.download_button(
                 "Tải kết quả ket_qua.txt",
@@ -83,6 +110,6 @@ if uploaded_file is not None:
             )
             st.caption("Bản kết quả cũng được lưu trong thư mục dự án dưới tên ket_qua.txt.")
         except Exception as exc:
-            st.error(f"Không xử lý được PDF: {exc}")
+            st.error(f"Không xử lý được tệp: {exc}")
 else:
     st.caption("Bạn có thể tải một ảnh bìa riêng hoặc PDF `anh.pdf` lên để tìm sách.")
